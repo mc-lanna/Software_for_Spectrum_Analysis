@@ -1,0 +1,18 @@
+# Ambientes e arquivos temporarios
+.venv/
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+# Saidas locais (nao versionar arquivos experimentais novos por acidente)
+fit_yb.csv
+fit_yb.json
+resumo_fits_yb.csv
+
+# Dados experimentais (evita publicar dados sem intenção)
+RUN_*.txt
+RUN_*.dat
+RUN_*.tsv
+.ipynb_checkpoints/
+build/
+dist/
