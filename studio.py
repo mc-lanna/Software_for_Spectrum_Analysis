@@ -20,6 +20,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 # Modelo físico e otimização espectroscópica (sem dependência da interface).
 from physics import (
     LAMBDA_NM, LINHAS, modelo_transversal, modelo_longitudinal,
+    componentes_transversais,
     temperatura_de_sigma, sigma_mhz, velocidade_de_deslocamento,
     deslocamento_doppler_mhz, Palpites, sobreposicao_manual,
     ajustar_espectros, ajustar_picos_transversais, perfil_unitario,
@@ -115,17 +116,23 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         # ------ Coluna lateral: apenas as grandezas compreensíveis -------
         side = QtWidgets.QFrame()
         side.setObjectName("simSide")
-        side.setMinimumWidth(245)
-        side.setMaximumWidth(342)
+        side.setMinimumWidth(270)
         sidebar = QtWidgets.QVBoxLayout(side)
         sidebar.setContentsMargins(13, 12, 13, 12)
         sidebar.setSpacing(10)
-        splitter.addWidget(side)
+        side_scroll = QtWidgets.QScrollArea()
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setMinimumWidth(300)
+        side_scroll.setMaximumWidth(460)
+        side_scroll.setWidget(side)
+        sidebar.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetMinimumSize if hasattr(QtWidgets.QLayout, "SizeConstraint") else QtWidgets.QLayout.SetMinimumSize)
+        splitter.addWidget(side_scroll)
 
         reference_box = QtWidgets.QGroupBox("Referência espectral")
         sidebar.addWidget(reference_box)
         ref_layout = QtWidgets.QFormLayout(reference_box)
         ref_layout.setSpacing(7)
+        ref_layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows if hasattr(QtWidgets.QFormLayout, "RowWrapPolicy") else QtWidgets.QFormLayout.WrapAllRows)
         self.nu0_global = self._spin(-3000.0, 3000.0, 0.0, 10.0, 2, "MHz")
         self.nu0_global.setToolTip(
             "Desloca o ¹⁷⁴Yb e todas as demais transições juntos. "
@@ -136,6 +143,7 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         sidebar.addWidget(trans_box)
         trans_layout = QtWidgets.QFormLayout(trans_box)
         trans_layout.setSpacing(7)
+        trans_layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows if hasattr(QtWidgets.QFormLayout, "RowWrapPolicy") else QtWidgets.QFormLayout.WrapAllRows)
         self.temperature_t = self._spin(
             0.01, 15000.0, self.default_temperature, 0.5, 4, "K")
         self.temperature_t.setToolTip(
@@ -151,6 +159,7 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         sidebar.addWidget(long_box)
         long_layout = QtWidgets.QFormLayout(long_box)
         long_layout.setSpacing(7)
+        long_layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows if hasattr(QtWidgets.QFormLayout, "RowWrapPolicy") else QtWidgets.QFormLayout.WrapAllRows)
         self.temperature_l = self._spin(
             0.01, 15000.0, self.default_temperature, 0.5, 4, "K")
         long_layout.addRow("Temperatura", self._with_slider(self.temperature_l, "temperature"))
@@ -179,7 +188,7 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         splitter.addWidget(graphs)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([306, 975])
+        splitter.setSizes([330, 950])
 
         self.plot_t = pg.PlotWidget(title="Transversal · perfil de absorção")
         self.plot_l = pg.PlotWidget(title="Longitudinal · co + contrapropagante")
@@ -192,10 +201,37 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         self._config_plot(self.plot_l)
         self.plot_t.addLegend(offset=(-12, 10))
         self.plot_l.addLegend(offset=(-12, 10))
-        self.curve_t = self.plot_t.plot(
-            pen=pg.mkPen("#E9B85F", width=2.3), name="Transversal")
-        self.curve_l = self.plot_l.plot(
-            pen=pg.mkPen("#4FC2E7", width=2.3), name="Longitudinal (soma)")
+        colors = ("#F28EAE", "#C3A6FF", "#F7D774", "#A4B8FF", "#76D9AD",
+                  "#DF9BE8", "#65C7E8", "#9BDDF1", "#FFA971", "#B2BDC8")
+        self.curves_t_components = []
+        self.curves_l_plus = []
+        self.curves_l_minus = []
+        for line, color in zip(LINHAS, colors):
+            pen = pg.mkPen(color, width=1.3)
+            self.curves_t_components.append(self.plot_t.plot(pen=pen))
+            self.curves_l_plus.append(self.plot_l.plot(pen=pen))
+            self.curves_l_minus.append(self.plot_l.plot(pen=pen))
+        self.curve_t = self.plot_t.plot(pen=pg.mkPen("#FFFFFF", width=2.5), name="Soma total")
+        self.curve_l = self.plot_l.plot(pen=pg.mkPen("#FFFFFF", width=2.5), name="Soma total")
+        self.curve_t.setZValue(10)
+        self.curve_l.setZValue(10)
+        visibility_box = QtWidgets.QGroupBox("Curvas visíveis · ambos os gráficos")
+        visible_grid = QtWidgets.QGridLayout(visibility_box)
+        total_check = QtWidgets.QCheckBox("Soma total")
+        total_check.setChecked(True)
+        total_check.toggled.connect(self.curve_t.setVisible)
+        total_check.toggled.connect(self.curve_l.setVisible)
+        visible_grid.addWidget(total_check, 0, 0, 1, 2)
+        for i, (line, color, ct, cp, cm) in enumerate(zip(
+                LINHAS, colors, self.curves_t_components, self.curves_l_plus, self.curves_l_minus)):
+            check = QtWidgets.QCheckBox(line.rotulo)
+            check.setStyleSheet(f"QCheckBox {{color: {color};}}")
+            check.setChecked(True)
+            check.toggled.connect(ct.setVisible)
+            check.toggled.connect(cp.setVisible)
+            check.toggled.connect(cm.setVisible)
+            visible_grid.addWidget(check, i + 1, 0, 1, 2)
+        sidebar.insertWidget(sidebar.count()-2, visibility_box)
         self.ref_t = pg.InfiniteLine(pos=0, angle=90,
                                      pen=pg.mkPen("#7988A8", width=1.3))
         self.ref_l = pg.InfiniteLine(pos=0, angle=90,
@@ -204,7 +240,7 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         self.plot_l.addItem(self.ref_l, ignoreBounds=True)
 
         self.footnote = QtWidgets.QLabel(
-            "Modelo gaussiano · Intensidades relativas fixas · "
+            "Modelo gaussiano · Intensidades relativas fixas · Branco = soma; cores = transições · "
             "T e |vCM| são grandezas equivalentes do modelo, não medições.")
         self.footnote.setWordWrap(True)
         self.footnote.setObjectName("pageSubtitle")
@@ -249,6 +285,7 @@ class SimulacaoYbTab(QtWidgets.QWidget):
             QSlider::handle:horizontal:hover {background: white;}
         """)
         column.addWidget(bar)
+        holder.setMinimumHeight(spin.minimumHeight() + bar.height() + column.spacing())
         hi = float(spin.maximum())
         lo = max(float(spin.minimum()), 1e-5)
         if quantity == 'temperature':
@@ -313,6 +350,7 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         w.setSuffix(" " + suffix)
         w.setValue(initial)
         w.setMinimumWidth(145)
+        w.setMinimumHeight(38)
         return w
 
     # Define eixos, grade e opções visuais dos gráficos da simulação.
@@ -341,6 +379,8 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         y = modelo_transversal(
             self.nu, sigma_mhz_val=sigma, nu0_mhz=self.nu0_global.value(),
             amplitude=1.0, offset=0.0)
+        for curve, component in zip(self.curves_t_components, componentes_transversais(self.nu, sigma, self.nu0_global.value())):
+            curve.setData(self.nu, component)
         self.curve_t.setData(self.nu, y)
         self.info_t.setText(f"σ = {sigma:.2f} MHz  ·  ΔνD,trans = 0 MHz (fixo)  ·  A = 1")
         self._update_y(self.plot_t, y)
@@ -358,6 +398,10 @@ class SimulacaoYbTab(QtWidgets.QWidget):
         y = modelo_longitudinal(
             self.nu, sigma_mhz_val=sigma, nu0_mhz=ref,
             delta_omega_mhz=dw, amplitude=1.0, offset=0.0)
+        for cp, cm, line in zip(self.curves_l_plus, self.curves_l_minus, LINHAS):
+            center = ref + line.deslocamento_mhz
+            cp.setData(self.nu, line.amplitude * perfil_unitario(self.nu, center + dw, sigma))
+            cm.setData(self.nu, line.amplitude * perfil_unitario(self.nu, center - dw, sigma))
         self.curve_l.setData(self.nu, y)
         self.info_l.setText(
             f"σ = {sigma:.2f} MHz  ·  ΔνD = ±{dw:.2f} MHz  ·  A = 1")
@@ -477,11 +521,12 @@ class FitYbTab(QtWidgets.QWidget):
 
         side_scroll = QtWidgets.QScrollArea()
         side_scroll.setWidgetResizable(True)
-        side_scroll.setMinimumWidth(355)
+        side_scroll.setMinimumWidth(390)
         side_widget = QtWidgets.QWidget()
         side_layout = QtWidgets.QVBoxLayout(side_widget)
         side_layout.setContentsMargins(8, 8, 8, 8)
         side_layout.setSpacing(10)
+        side_layout.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetMinimumSize if hasattr(QtWidgets.QLayout, "SizeConstraint") else QtWidgets.QLayout.SetMinimumSize)
         side_scroll.setWidget(side_widget)
         self.panels.addWidget(side_scroll)
 
@@ -625,9 +670,11 @@ class FitYbTab(QtWidgets.QWidget):
         self.lbl_status.setWordWrap(True)
         side_layout.addWidget(self.lbl_status)
 
-        # Resultados compactos na lateral, sem retirar altura dos gráficos.
+        # Resultados recolhíveis: somente o cabeçalho permanece ao minimizar.
         self.fit_summary = QtWidgets.QFrame()
         self.fit_summary.setObjectName('ybResultStrip')
+        policy = getattr(QtWidgets.QSizePolicy, 'Policy', QtWidgets.QSizePolicy)
+        self.fit_summary.setSizePolicy(policy.Preferred, policy.Maximum)
         summary = QtWidgets.QVBoxLayout(self.fit_summary)
         summary.setContentsMargins(8, 6, 8, 6)
         summary.setSpacing(4)
@@ -637,14 +684,28 @@ class FitYbTab(QtWidgets.QWidget):
         heading_row.addWidget(title)
         self.fit_state = QtWidgets.QLabel('Nenhum fit calculado')
         self.fit_state.setObjectName('ybFitState')
+        self.fit_state.setWordWrap(True)
         heading_row.addWidget(self.fit_state)
         heading_row.addStretch(1)
+        self.btn_toggle_results = QtWidgets.QPushButton('Recolher ▲')
+        self.btn_toggle_results.setObjectName('ybDetailsButton')
+        self.btn_toggle_results.setCheckable(True)
+        self.btn_toggle_results.setChecked(True)
+        self.btn_toggle_results.setToolTip('Recolhe os resultados e amplia os gráficos, sem apagar o fit.')
+        heading_row.addWidget(self.btn_toggle_results)
         summary.addLayout(heading_row)
+
+        # Ao ocultar o corpo inteiro, o layout devolve sua altura aos gráficos.
+        self.fit_results_body = QtWidgets.QWidget()
+        body = QtWidgets.QVBoxLayout(self.fit_results_body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(4)
+        summary.addWidget(self.fit_results_body)
         self.btn_fit_details = QtWidgets.QPushButton('Ver parâmetros completos')
         self.btn_fit_details.setObjectName('ybDetailsButton')
         self.btn_fit_details.setEnabled(False)
         self.btn_fit_details.clicked.connect(self.show_fit_details)
-        summary.addWidget(self.btn_fit_details)
+        body.addWidget(self.btn_fit_details)
         metrics_row = QtWidgets.QGridLayout()
         metrics_row.setHorizontalSpacing(6)
         metrics_row.setVerticalSpacing(6)
@@ -660,23 +721,29 @@ class FitYbTab(QtWidgets.QWidget):
             ('r2_l', 'R² longitudinal'),
         )):
             self.fit_metrics[key] = self._metric_widget(
-                metrics_row, title, row=i // 2, col=i % 2)
-        summary.addLayout(metrics_row)
+                metrics_row, title, row=i // 4, col=i % 4)
+        body.addLayout(metrics_row)
         self.fit_alert = QtWidgets.QLabel('')
         self.fit_alert.setObjectName('ybFitAlert')
         self.fit_alert.setVisible(False)
         self.fit_alert.setWordWrap(True)
-        summary.addWidget(self.fit_alert)
-        side_layout.addWidget(self.fit_summary)
+        body.addWidget(self.fit_alert)
+        self.btn_toggle_results.toggled.connect(self._toggle_results)
         side_layout.addStretch(1)
         self._result_details_text = ''
 
+        plot_panel = QtWidgets.QWidget()
+        plot_layout = QtWidgets.QVBoxLayout(plot_panel)
+        plot_layout.setContentsMargins(0, 0, 0, 0)
+        plot_layout.setSpacing(6)
+        plot_layout.addWidget(self.fit_summary)
         win = pg.GraphicsLayoutWidget()
-        win.setMinimumWidth(430)
-        self.panels.addWidget(win)
+        plot_layout.addWidget(win, 1)
+        plot_panel.setMinimumWidth(520)
+        self.panels.addWidget(plot_panel)
         self.panels.setStretchFactor(0, 0)
         self.panels.setStretchFactor(1, 1)
-        self.panels.setSizes([450, 1350])
+        self.panels.setSizes([430, 930])
         self.p_long = win.addPlot(row=0, col=0, title='Longitudinal: OD experimental + simulação + fit')
         self.p_trans = win.addPlot(row=1, col=0, title='Transversal: OD experimental + simulação + fit')
         self.p_trans.setXLink(self.p_long)
@@ -719,6 +786,15 @@ class FitYbTab(QtWidgets.QWidget):
         self.preview_amp_trans.valueChanged.connect(self.update_preview_amplitudes)
         self.btn_mirror_preview.toggled.connect(self.set_mirror_preview)
         self.profile_changed()
+
+    def _toggle_results(self, expanded):
+        """Altera somente a apresentação; preserva curvas e parâmetros do fit."""
+        self.fit_results_body.setVisible(bool(expanded))
+        self.btn_toggle_results.setText('Recolher ▲' if expanded else 'Expandir ▼')
+        self.btn_toggle_results.setToolTip(
+            'Recolhe os resultados e amplia os gráficos, sem apagar o fit.' if expanded
+            else 'Mostra os parâmetros e avisos do último ajuste.')
+        self.fit_summary.updateGeometry()
 
     # Cria um cartão de resultado e devolve o rótulo que recebe o valor.
     @staticmethod
@@ -1942,7 +2018,11 @@ class Analyzer(QtWidgets.QMainWindow):
         # Cada painel tem seu proprio eixo Y. A area de rolagem impede que os
         # graficos fiquem espremidos ao adicionar o segundo canal de APD.
         self.win = pg.GraphicsLayoutWidget()
-        layout.addWidget(self.win, stretch=1)
+        self.win.setMinimumHeight(900)
+        self.data_scroll = QtWidgets.QScrollArea()
+        self.data_scroll.setWidgetResizable(True)
+        self.data_scroll.setWidget(self.win)
+        layout.addWidget(self.data_scroll, stretch=1)
         self.kw = dict(autoDownsample=True, downsampleMethod='peak', clipToView=True)
 
         # Dois panoramas completos LADO A LADO, sem sobreposicao de sinais.
@@ -2011,6 +2091,9 @@ class Analyzer(QtWidgets.QMainWindow):
         # Os sinais de APD ficam em paineis distintos e com eixos Y independentes.
         self.p_fp.setXLink(self.p_long)
         self.p_mod.setXLink(self.p_long)
+        for plot in (self.p_full_long, self.p_full_trans, self.p_long, self.p_trans, self.p_fp, self.p_mod):
+            plot.setMinimumHeight(280)
+            plot.showGrid(x=True, y=True, alpha=.12)
 
         self._create_baseline_tab()
         self._create_od_tab()
@@ -3857,9 +3940,9 @@ class StudioWindow(Analyzer):
             w = getattr(fit, name, None)
             if w is not None:
                 w.setToolTip(tip)
-        fit.panels.widget(0).setMinimumWidth(310)
-        fit.panels.widget(1).setMinimumWidth(300)
-        fit.panels.setSizes([400, 950])
+        fit.panels.widget(0).setMinimumWidth(390)
+        fit.panels.widget(1).setMinimumWidth(520)
+        fit.panels.setSizes([430, 930])
         fit.layout().insertWidget(1, label(
             'Modelo obrigatório: estrutura isotópica/hiperfina + Doppler longitudinal. '
             'Ajuste conjunto de T longitudinal, T transversal e |v|. '
